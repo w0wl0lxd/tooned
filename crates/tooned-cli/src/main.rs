@@ -15,8 +15,12 @@ mod mcp;
 mod metrics_recorder;
 mod tui;
 
+use std::io::IsTerminal as _;
+use std::process::ExitCode;
+
 use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
+use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
 #[command(
@@ -111,8 +115,35 @@ enum Command {
     Config(cli::config_cmd::ConfigArgs),
 }
 
-fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+/// Initializes structured `tracing` diagnostics on stderr when `TOONED_LOG`
+/// or `RUST_LOG` is configured. Stays silent by default so normal CLI/hook/MCP
+/// output and stderr contracts are unchanged unless diagnostics are explicitly
+/// enabled.
+fn init_tracing() {
+    let filter_spec = std::env::var("TOONED_LOG")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("RUST_LOG").ok().filter(|s| !s.trim().is_empty()));
+
+    let Some(spec) = filter_spec else {
+        return;
+    };
+
+    let filter = match EnvFilter::try_new(spec) {
+        Ok(filter) => filter,
+        Err(_) => EnvFilter::new("warn"),
+    };
+
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_target(true)
+        .compact()
+        .try_init();
+}
+
+fn dispatch(cli: &Cli) -> anyhow::Result<()> {
     match &cli.command {
         Command::Convert(args) => cli::convert::run(args),
         Command::Check(args) => cli::check::run(args),
@@ -142,5 +173,18 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Command::Config(args) => cli::config_cmd::run(args),
+    }
+}
+
+fn main() -> ExitCode {
+    init_tracing();
+    let cli = Cli::parse();
+    match dispatch(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            tracing::error!(error = %format!("{err:#}"), "command failed");
+            eprintln!("error: {err:#}");
+            ExitCode::FAILURE
+        }
     }
 }

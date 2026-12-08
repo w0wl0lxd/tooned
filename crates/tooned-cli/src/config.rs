@@ -13,6 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use serde::Deserialize;
 use tooned_core::ConversionOptions;
 
@@ -73,9 +74,11 @@ impl Config {
             return Ok(Self::default());
         }
 
-        let text = std::fs::read_to_string(&path)?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("failed to read config file {}", path.display()))?;
         let config: Self = toml::from_str(&text)
-            .map_err(|e| anyhow::anyhow!("failed to parse config file {}: {e}", path.display()))?;
+            .with_context(|| format!("failed to parse config file {}", path.display()))?;
+        tracing::debug!(path = %path.display(), "loaded configuration file");
         Ok(config)
     }
 

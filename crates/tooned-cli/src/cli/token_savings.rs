@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use anyhow::Context as _;
 use clap::Args;
 use tooned_core::{InspectReport, PassthroughReason, ShapeClass, inspect};
 
@@ -63,14 +64,14 @@ pub fn run(args: &TokenSavingsArgs) -> anyhow::Result<()> {
         None,
     );
 
-    let mut reader = open_input(&args.input).map_err(|err| {
-        anyhow::anyhow!("tooned token-savings: failed to read {}: {err}", args.input.display())
+    let mut reader = open_input(&args.input).with_context(|| {
+        format!("tooned token-savings: failed to read {}", args.input.display())
     })?;
 
     let mut sink = std::io::sink();
     let outcome =
-        read_bounded(reader.as_mut(), opts.max_input_bytes, &mut sink).map_err(|err| {
-            anyhow::anyhow!("tooned token-savings: failed to read {}: {err}", args.input.display())
+        read_bounded(reader.as_mut(), opts.max_input_bytes, &mut sink).with_context(|| {
+            format!("tooned token-savings: failed to read {}", args.input.display())
         })?;
 
     let report = match outcome {
@@ -92,9 +93,8 @@ pub fn run(args: &TokenSavingsArgs) -> anyhow::Result<()> {
     if args.json {
         let mut json = sonic_rs::to_string(&report)?;
         json.push('\n');
-        write_output(None, json.as_bytes()).map_err(|err| {
-            anyhow::anyhow!("tooned token-savings: failed to write JSON output: {err}")
-        })?;
+        write_output(None, json.as_bytes())
+            .context("tooned token-savings: failed to write JSON output")?;
         return Ok(());
     }
 

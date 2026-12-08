@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::bail;
+use anyhow::{Context as _, bail};
 use clap::{Args, Subcommand};
 
 use tooned_metrics::{
@@ -197,10 +197,8 @@ pub(crate) fn opts_from(w: &MetricsWindow) -> QueryOpts<'_> {
 
 pub fn run(args: &MetricsArgs) -> anyhow::Result<()> {
     let path = ledger_path(args.global)?;
-    let store = match Store::open(&path) {
-        Ok(s) => s,
-        Err(e) => bail!("tooned metrics: cannot open ledger {}: {e}", path.display()),
-    };
+    let store = Store::open(&path)
+        .with_context(|| format!("tooned metrics: cannot open ledger {}", path.display()))?;
 
     match &args.command {
         MetricsCommand::Summary(w) => {
@@ -312,7 +310,7 @@ fn push_metrics(url: &str, body: &str, interval: u64) -> anyhow::Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| anyhow::anyhow!("failed to spawn `curl` for metrics push: {e}"))?;
+            .context("failed to spawn `curl` for metrics push")?;
 
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(body.as_bytes()).ok();

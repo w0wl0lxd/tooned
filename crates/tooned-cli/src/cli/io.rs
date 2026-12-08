@@ -96,6 +96,11 @@ pub(crate) fn resolve_input_path(path: &Path) -> io::Result<PathBuf> {
     }
 
     if changed && resolved.exists() {
+        tracing::debug!(
+            requested = %path.display(),
+            resolved = %resolved.display(),
+            "resolved input path case-insensitively"
+        );
         eprintln!(
             "tooned: resolved '{}' -> '{}' (case-insensitive)",
             path.display(),

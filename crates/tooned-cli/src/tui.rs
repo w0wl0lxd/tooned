@@ -145,8 +145,8 @@ impl App {
     }
 
     fn reload(&mut self) -> anyhow::Result<()> {
-        let store = Store::open(&self.path).map_err(|e| {
-            anyhow::anyhow!("tooned dashboard: cannot open ledger {}: {e}", self.path.display())
+        let store = Store::open(&self.path).with_context(|| {
+            format!("tooned dashboard: cannot open ledger {}", self.path.display())
         })?;
         let opts = opts_from(&self.window);
         let metric =
@@ -741,9 +741,8 @@ pub fn run(path: &Path, window: &MetricsWindow, global: bool) -> anyhow::Result<
     if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
         anyhow::bail!("tooned dashboard: a terminal is required; run from an interactive tty");
     }
-    let store = Store::open(path).map_err(|e| {
-        anyhow::anyhow!("tooned dashboard: cannot open ledger {}: {e}", path.display())
-    })?;
+    let store = Store::open(path)
+        .with_context(|| format!("tooned dashboard: cannot open ledger {}", path.display()))?;
     let opts = opts_from(window);
     let metric = window.metric.map_or(Metric::Tokens, super::cli::metrics::MetricArg::to_metric);
     let data = DashboardData::load(&store, metric, &opts)?;

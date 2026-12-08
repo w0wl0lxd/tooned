@@ -87,6 +87,11 @@ pub fn run(args: &CheckArgs) -> anyhow::Result<()> {
     let mut reader = match open_input(&args.input) {
         Ok(reader) => reader,
         Err(err) => {
+            tracing::warn!(
+                input = %args.input.display(),
+                error = %err,
+                "failed to open input for check"
+            );
             eprintln!("tooned check: failed to read {}: {err}", args.input.display());
             println!("convertible: no");
             return Ok(());
@@ -103,6 +108,11 @@ pub fn run(args: &CheckArgs) -> anyhow::Result<()> {
     let outcome = match read_bounded(reader.as_mut(), opts.max_input_bytes, &mut sink) {
         Ok(outcome) => outcome,
         Err(err) => {
+            tracing::warn!(
+                input = %args.input.display(),
+                error = %err,
+                "failed to read input for check"
+            );
             eprintln!("tooned check: failed to read {}: {err}", args.input.display());
             println!("convertible: no");
             return Ok(());

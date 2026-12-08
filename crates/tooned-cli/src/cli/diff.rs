@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use anyhow::Context as _;
 use clap::Args;
 use serde::Serialize;
 use similar::TextDiff;
@@ -39,8 +40,10 @@ struct DiffResult {
 }
 
 pub fn run(args: &DiffArgs) -> anyhow::Result<()> {
-    let file = resolve_input_path(&args.file)?;
-    let bytes = std::fs::read(&file)?;
+    let file = resolve_input_path(&args.file)
+        .with_context(|| format!("tooned diff: failed to resolve {}", args.file.display()))?;
+    let bytes = std::fs::read(&file)
+        .with_context(|| format!("tooned diff: failed to read {}", file.display()))?;
 
     let opts = tooned_core::ConversionOptions::default();
     let toon_text = match tooned_core::maybe_tooned(&bytes, &opts) {
@@ -68,8 +71,9 @@ pub fn run(args: &DiffArgs) -> anyhow::Result<()> {
     // than textual and works for JSON, NDJSON, YAML, TOML, CSV, TSV, and XML
     // originals (not binary MessagePack/CBOR/JSON5).
     let original: serde_json::Value = tooned_core::parse_to_value(&bytes, None)
-        .map_err(|e| anyhow::anyhow!("tooned diff: cannot parse input as structured data: {e}"))?;
-    let roundtrip = tooned_core::decode_toon(&toon_text)?;
+        .context("tooned diff: cannot parse input as structured data")?;
+    let roundtrip = tooned_core::decode_toon(&toon_text)
+        .context("tooned diff: failed to decode TOON round-trip")?;
 
     crate::metrics_recorder::record_activity(crate::metrics_recorder::CliSurface::Diff, "diff");
 

@@ -10,6 +10,7 @@ use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use anyhow::Context as _;
 use clap::Args;
 
 use crate::cli::FormatHint;
@@ -121,19 +122,14 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
     // stderr is inherited untouched (passed through unchanged per the
     // contract); only stdout is captured so it can be run through the
     // adaptive conversion path.
-    let mut child = match Command::new(program)
+    let mut child = Command::new(program)
         .args(rest)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-    {
-        Ok(child) => child,
-        Err(err) => {
-            // A genuine I/O-level problem (e.g. command not found) -- not
-            // payload-driven ambiguity, so this is a real CLI error.
-            anyhow::bail!("tooned wrap: failed to spawn `{program}`: {err}");
-        }
-    };
+        // A genuine I/O-level problem (e.g. command not found) -- not
+        // payload-driven ambiguity, so this is a real CLI error.
+        .with_context(|| format!("tooned wrap: failed to spawn `{program}`"))?;
 
     let config = crate::config::Config::load(args.config.as_deref())?;
     let mut opts = config.conversion_options(
@@ -205,6 +201,7 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
         if let Err(write_err) = crate::cli::io::write_output(args.out.as_deref(), &buf)
             && !is_stdout
         {
+            tracing::error!(error = %write_err, "failed to write captured wrap output");
             eprintln!("tooned wrap: failed to write captured output: {write_err}");
             drop(stdout_pipe);
             let _ = child.wait();
@@ -212,6 +209,7 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
         }
         drop(stdout_pipe);
         let status = child.wait();
+        tracing::warn!(error = %err, "error reading wrapped child stdout");
         eprintln!("tooned wrap: error reading child stdout: {err}");
         let code = match status.ok().and_then(|s| s.code()) {
             Some(code) => code,
@@ -238,7 +236,7 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
         if let Err(err) = crate::cli::io::write_output(args.out.as_deref(), output.as_ref())
             && !is_stdout
         {
-            return Err(anyhow::anyhow!("tooned wrap: failed to write output: {err}"));
+            return Err(err).context("tooned wrap: failed to write output");
         }
     } else {
         // Output exceeds the cap: it would be a guaranteed passthrough, so
@@ -267,7 +265,7 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
         let mut write_failed = false;
         if let Err(err) = writer.write_all(&buf) {
             if !is_stdout {
-                return Err(anyhow::anyhow!("tooned wrap: failed to write output: {err}"));
+                return Err(err).context("tooned wrap: failed to write output");
             }
             write_failed = true;
         }
@@ -284,7 +282,7 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
                     && let Err(err) = writer.write_all(written)
                 {
                     if !is_stdout {
-                        return Err(anyhow::anyhow!("tooned wrap: failed to write output: {err}"));
+                        return Err(err).context("tooned wrap: failed to write output");
                     }
                     write_failed = true;
                     break;
@@ -296,12 +294,12 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
             && let Err(err) = writer.flush()
             && !is_stdout
         {
-            return Err(anyhow::anyhow!("tooned wrap: failed to flush output: {err}"));
+            return Err(err).context("tooned wrap: failed to flush output");
         }
 
         if let Some((target, tmp_path, mut guard)) = output_state {
             crate::cli::io::atomic_rename(&tmp_path, &target)
-                .map_err(|err| anyhow::anyhow!("tooned wrap: failed to write output: {err}"))?;
+                .context("tooned wrap: failed to write output")?;
             guard.disarm();
         }
     }
@@ -312,12 +310,8 @@ pub fn run(args: &WrapArgs) -> anyhow::Result<()> {
     drop(stdout_pipe);
 
     // Mirror the wrapped command's exit code exactly.
-    let status = match child.wait() {
-        Ok(status) => status,
-        Err(err) => {
-            anyhow::bail!("tooned wrap: failed to wait on `{program}`: {err}");
-        }
-    };
+    let status =
+        child.wait().with_context(|| format!("tooned wrap: failed to wait on `{program}`"))?;
     let code = match status.code() {
         Some(code) => code,
         None => SIGNAL_KILLED_FALLBACK_CODE,

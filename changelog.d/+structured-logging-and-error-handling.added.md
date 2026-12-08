@@ -1,0 +1,1 @@
+Structured `tracing` diagnostics (`TOONED_LOG` / `RUST_LOG` to stderr, silent by default) and preserved `anyhow::Context` / `thiserror` error cause chains (`{err:#}`) across CLI commands, hook installation, MCP server lifecycle, and `tooned-index` watch mode.

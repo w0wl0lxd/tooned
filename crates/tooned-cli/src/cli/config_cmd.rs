@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use anyhow::Context as _;
 use clap::{Args, Subcommand};
 
 use crate::cli::io::write_output;
@@ -78,7 +79,7 @@ pub fn run(args: &ConfigArgs) -> anyhow::Result<()> {
                 default_debounce = 1000,
             );
             write_output(out.as_deref(), text.as_bytes())
-                .map_err(|e| anyhow::anyhow!("tooned config init: failed to write output: {e}"))
+                .context("tooned config init: failed to write output")
         }
     }
 }
