@@ -23,7 +23,9 @@ use std::time::Duration;
 const HALF_LIFE_SECONDS: f64 = 86_400.0;
 
 use notify::RecursiveMode;
-use notify_debouncer_mini::{DebounceEventResult, DebouncedEvent, new_debouncer};
+use notify_debouncer_mini::{
+    DebounceEventResult, DebouncedEvent, DebouncedEventBatch, new_debouncer,
+};
 
 pub use filter::{DocTypeFilter, IndexFilter};
 pub use scan::{ScanSummary, scan_full};
@@ -130,9 +132,13 @@ pub fn watch_with_stop(
         }
 
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(Ok(events)) => {
-                let relevant =
-                    events.iter().any(|event| !is_ignored(event, project_root, &gitignore_filter));
+            Ok(Ok(batch)) => {
+                let relevant = match batch {
+                    DebouncedEventBatch::Events(events) => events
+                        .iter()
+                        .any(|event| !is_ignored(event, project_root, &gitignore_filter)),
+                    DebouncedEventBatch::Rescan | _ => true,
+                };
                 if !relevant {
                     continue;
                 }
