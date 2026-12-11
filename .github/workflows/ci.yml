@@ -179,6 +179,9 @@ jobs:
   changelog:
     name: Changelog
     runs-on: ubuntu-latest
+    # Automated dependency bump PRs (e.g. Dependabot) cannot author towncrier
+    # newsfragments, and pushes to main are already validated before merge.
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -188,6 +191,7 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.11.26"
+          enable-cache: false
 
       - name: Check changelog fragments
         run: uvx --from towncrier towncrier check --compare-with origin/main --staged

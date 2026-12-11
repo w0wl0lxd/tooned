@@ -5,17 +5,20 @@ on:
     # Run weekly on Monday at midnight UTC
     - cron: "0 0 * * 1"
   push:
+    branches: [main]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
       - "supply-chain/**"
+      - ".github/workflows/security.yml"
   pull_request:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
       - "supply-chain/**"
+      - ".github/workflows/security.yml"
   workflow_dispatch:
 
 concurrency:

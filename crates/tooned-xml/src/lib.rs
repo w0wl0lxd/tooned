@@ -275,7 +275,8 @@ pub fn parse(input: &[u8]) -> Result<Value, ParseError> {
 }
 
 fn parse_with_options(input: &[u8], opts: &XmlParseOptions) -> Result<Value, ParseError> {
-    let mut reader = Reader::from_reader(input);
+    let input_str = std::str::from_utf8(input).map_err(|_| ParseError::Utf8)?;
+    let mut reader = Reader::from_str(input_str);
 
     let mut stack: Vec<ElementFrame> = Vec::with_capacity(opts.max_depth);
     let mut root: Option<Value> = None;
@@ -291,7 +292,7 @@ fn parse_with_options(input: &[u8], opts: &XmlParseOptions) -> Result<Value, Par
                 {
                     push_text(&mut stack, ch.to_string())?;
                 } else {
-                    let name = std::str::from_utf8(e.as_ref()).map_err(|_| ParseError::Utf8)?;
+                    let name = e.as_ref();
                     let text = if let Some(s) = quick_xml::escape::resolve_predefined_entity(name) {
                         s.to_string()
                     } else {
@@ -301,7 +302,7 @@ fn parse_with_options(input: &[u8], opts: &XmlParseOptions) -> Result<Value, Par
                 }
             }
             Event::Start(e) => {
-                let name = local_name(&e, opts)?;
+                let name = local_name(&e, opts);
                 let attrs = collect_attrs(&e, opts, version)?;
                 stack.push(ElementFrame { name, attrs, children: Vec::new() });
                 if stack.len() > opts.max_depth {
@@ -309,13 +310,13 @@ fn parse_with_options(input: &[u8], opts: &XmlParseOptions) -> Result<Value, Par
                 }
             }
             Event::Empty(e) => {
-                let name = local_name(&e, opts)?;
+                let name = local_name(&e, opts);
                 let attrs = collect_attrs(&e, opts, version)?;
                 let value = finalize_element(Vec::new(), attrs, opts);
                 insert_child_or_root(&mut stack, &mut root, name, value)?;
             }
             Event::End(e) => {
-                let expected = end_name(&e, opts)?;
+                let expected = end_name(&e, opts);
                 let frame = stack.pop().ok_or_else(|| {
                     ParseError::Xml(format!("unexpected closing tag </{expected}>"))
                 })?;
@@ -334,7 +335,7 @@ fn parse_with_options(input: &[u8], opts: &XmlParseOptions) -> Result<Value, Par
                 push_text(&mut stack, text)?;
             }
             Event::CData(e) => {
-                let text = cdata_value(&e)?;
+                let text = cdata_value(&e);
                 push_text(&mut stack, text)?;
             }
             Event::Eof => break,
@@ -355,7 +356,7 @@ fn collect_attrs(
         if is_namespace_attr(&attr) {
             continue;
         }
-        let key = attr_key(&attr, opts)?;
+        let key = attr_key(&attr, opts);
         let value = attr_value(&attr, version)?;
         attrs.insert(key, Value::String(value));
     }
@@ -365,7 +366,7 @@ fn collect_attrs(
 /// Returns true for namespace-declaration attributes (`xmlns` or `xmlns:*`).
 fn is_namespace_attr(attr: &quick_xml::events::attributes::Attribute<'_>) -> bool {
     let raw = attr.key.as_ref();
-    raw == b"xmlns" || raw.starts_with(b"xmlns:")
+    raw == "xmlns" || raw.starts_with("xmlns:")
 }
 
 fn insert_child_or_root(
@@ -399,45 +400,29 @@ fn push_text(stack: &mut [ElementFrame], text: String) -> Result<(), ParseError>
     }
 }
 
-fn local_name(
-    e: &quick_xml::events::BytesStart<'_>,
-    opts: &XmlParseOptions,
-) -> Result<String, ParseError> {
+fn local_name(e: &quick_xml::events::BytesStart<'_>, opts: &XmlParseOptions) -> String {
     if opts.strip_namespaces {
-        std::str::from_utf8(e.local_name().into_inner())
-            .map_err(|_| ParseError::Utf8)
-            .map(String::from)
+        e.local_name().into_inner().to_string()
     } else {
-        let name = e.name();
-        std::str::from_utf8(name.as_ref()).map_err(|_| ParseError::Utf8).map(String::from)
+        e.name().as_ref().to_string()
     }
 }
 
-fn end_name(
-    e: &quick_xml::events::BytesEnd<'_>,
-    opts: &XmlParseOptions,
-) -> Result<String, ParseError> {
+fn end_name(e: &quick_xml::events::BytesEnd<'_>, opts: &XmlParseOptions) -> String {
     if opts.strip_namespaces {
-        std::str::from_utf8(e.local_name().into_inner())
-            .map_err(|_| ParseError::Utf8)
-            .map(String::from)
+        e.local_name().into_inner().to_string()
     } else {
-        let name = e.name();
-        std::str::from_utf8(name.as_ref()).map_err(|_| ParseError::Utf8).map(String::from)
+        e.name().as_ref().to_string()
     }
 }
 
-fn attr_key(
-    attr: &quick_xml::events::attributes::Attribute<'_>,
-    opts: &XmlParseOptions,
-) -> Result<String, ParseError> {
-    let bytes =
+fn attr_key(attr: &quick_xml::events::attributes::Attribute<'_>, opts: &XmlParseOptions) -> String {
+    let name =
         if opts.strip_namespaces { attr.key.local_name().into_inner() } else { attr.key.as_ref() };
-    let name = std::str::from_utf8(bytes).map_err(|_| ParseError::Utf8)?;
     let mut result = String::with_capacity(opts.attribute_prefix.len() + name.len());
     result.push_str(&opts.attribute_prefix);
     result.push_str(name);
-    Ok(result)
+    result
 }
 
 fn attr_value(
@@ -449,15 +434,14 @@ fn attr_value(
 }
 
 fn text_value(e: &quick_xml::events::BytesText<'_>) -> Result<String, ParseError> {
-    let decoded = e.xml10_content().map_err(|e| ParseError::Xml(e.to_string()))?;
+    let decoded = e.xml10_content();
     let unescaped =
         quick_xml::escape::unescape(&decoded).map_err(|e| ParseError::Xml(e.to_string()))?;
     Ok(unescaped.into_owned())
 }
 
-fn cdata_value(e: &quick_xml::events::BytesCData<'_>) -> Result<String, ParseError> {
-    let value = e.xml10_content().map_err(|e| ParseError::Xml(e.to_string()))?;
-    Ok(value.into_owned())
+fn cdata_value(e: &quick_xml::events::BytesCData<'_>) -> String {
+    e.xml10_content().into_owned()
 }
 
 fn finalize_element(
