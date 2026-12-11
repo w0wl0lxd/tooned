@@ -139,6 +139,7 @@ fn resolve_project_root(path: Option<&PathBuf>) -> PathBuf {
     // nothing surprising to report. A root somewhere else is worth a word.
     let pointed_at = start.canonicalize().unwrap_or_else(|_| start.clone());
     if is_fallback && root != pointed_at {
+        tracing::warn!(root = %root.display(), "no project marker found; using fallback root");
         eprintln!(
             "tooned index: no project marker (.tooned/ or flake.nix) found; using {} as project root",
             root.display()
@@ -324,6 +325,11 @@ fn run_scan(
                         summary.files_classified += s.files_classified;
                     }
                     Err(err) => {
+                        tracing::warn!(
+                            input = %input.display(),
+                            error = %err,
+                            "skipping flake input during index scan"
+                        );
                         eprintln!("tooned index: skipping flake input {}: {err}", input.display());
                     }
                 }
@@ -402,6 +408,11 @@ fn run_sync(
                             summary.added += s.files_scanned;
                         }
                         Err(err) => {
+                            tracing::warn!(
+                                input = %input.display(),
+                                error = %err,
+                                "skipping flake input during index sync"
+                            );
                             eprintln!(
                                 "tooned index sync: skipping flake input {}: {err}",
                                 input.display()
@@ -410,6 +421,11 @@ fn run_sync(
                     }
                 }
                 Err(err) => {
+                    tracing::warn!(
+                        input = %input.display(),
+                        error = %err,
+                        "skipping flake input during index sync"
+                    );
                     eprintln!("tooned index sync: skipping flake input {}: {err}", input.display());
                 }
             }

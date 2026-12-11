@@ -269,6 +269,7 @@ fn run_tui(ledger: &Store, args: &HeatmapArgs, opts: &QueryOpts) -> anyhow::Resu
 pub fn run(args: &HeatmapArgs) -> anyhow::Result<()> {
     let path = ledger_path(args.global);
     let Ok(ledger) = Store::open(&path) else {
+        tracing::debug!(path = %path.display(), "metrics ledger unavailable; rendering empty state");
         println!("no metrics recorded yet");
         return Ok(());
     };
