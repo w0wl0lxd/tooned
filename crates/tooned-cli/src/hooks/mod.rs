@@ -358,6 +358,14 @@ pub(crate) enum InstallError {
     NoHomeDirectory,
     #[error("failed to determine the current directory: {0}")]
     CurrentDir(#[source] std::io::Error),
+    #[error("{path} is not valid JSON ({source}); fix or remove it before installing the hook", path = .path.display())]
+    InvalidJson {
+        path: PathBuf,
+        #[source]
+        source: sonic_rs::Error,
+    },
+    #[error("failed to serialize hook config: {0}")]
+    Serialize(#[source] sonic_rs::Error),
     #[error("failed to read or write hook configuration: {0}")]
     Io(#[source] std::io::Error),
 }
@@ -421,12 +429,8 @@ pub(crate) fn hook_command_for(binary: &Path, flag: &str) -> String {
 /// a user's existing agent configuration.
 pub(crate) fn read_json_value(path: &Path) -> Result<serde_json::Value, InstallError> {
     match std::fs::read(path) {
-        Ok(bytes) => sonic_rs::from_slice::<serde_json::Value>(&bytes).map_err(|e| {
-            InstallError::Io(std::io::Error::other(format!(
-                "{} is not valid JSON ({e}); fix or remove it before installing the hook",
-                path.display()
-            )))
-        }),
+        Ok(bytes) => sonic_rs::from_slice::<serde_json::Value>(&bytes)
+            .map_err(|source| InstallError::InvalidJson { path: path.to_path_buf(), source }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
         Err(e) => Err(InstallError::Io(e)),
     }
@@ -450,9 +454,7 @@ pub(crate) fn write_json_pretty(
         InstallError::Io(std::io::Error::other("target path has no parent directory"))
     })?;
     std::fs::create_dir_all(parent)?;
-    let text = sonic_rs::to_string_pretty(value).map_err(|e| {
-        InstallError::Io(std::io::Error::other(format!("failed to serialize hook config: {e}")))
-    })?;
+    let text = sonic_rs::to_string_pretty(value).map_err(InstallError::Serialize)?;
 
     let file_name = path
         .file_name()
@@ -893,15 +895,35 @@ pub(crate) fn run_hook_protocol(protocol: HookProtocol) {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         process_hook_stdin(&buf, protocol, &mut out)
     }));
-    if let Ok(Some(output)) = outcome {
-        println!("{output}");
+    match outcome {
+        Ok(Some(output)) => {
+            tracing::debug!(
+                input_bytes = buf.len(),
+                output_bytes = output.len(),
+                "hook converted tool output"
+            );
+            println!("{output}");
+        }
+        Ok(None) => {
+            tracing::debug!(input_bytes = buf.len(), "hook passed through tool output");
+        }
+        Err(_) => {
+            tracing::warn!(
+                input_bytes = buf.len(),
+                "hook recovered from panic and failed open to passthrough"
+            );
+        }
     }
 }
 
 fn install_exit_code(err: &InstallError) -> i32 {
     match err {
         InstallError::BinaryNotOnPath => EXIT_BINARY_NOT_ON_PATH,
-        InstallError::NoHomeDirectory | InstallError::CurrentDir(_) | InstallError::Io(_) => 1,
+        InstallError::NoHomeDirectory
+        | InstallError::CurrentDir(_)
+        | InstallError::InvalidJson { .. }
+        | InstallError::Serialize(_)
+        | InstallError::Io(_) => 1,
     }
 }
 

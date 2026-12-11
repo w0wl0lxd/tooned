@@ -11,6 +11,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use clap::Args;
 
 use crate::cli::FormatHint;
@@ -145,20 +146,13 @@ pub fn run(args: &PipeArgs) -> anyhow::Result<()> {
     let (tmp_path, mut writer) = open_output_temp(&target)?;
     let mut guard = TempGuard::new(&tmp_path);
 
-    let outcome = match read_bounded(&mut stdin, opts.max_input_bytes, &mut writer) {
-        Ok(outcome) => outcome,
-        Err(err) => {
-            return Err(anyhow::anyhow!("tooned pipe: failed to read/process input: {err}"));
-        }
-    };
+    let outcome = read_bounded(&mut stdin, opts.max_input_bytes, &mut writer)
+        .context("tooned pipe: failed to read/process input")?;
 
     match outcome {
         BoundedRead::Streamed { .. } => {
-            writer
-                .flush()
-                .map_err(|err| anyhow::anyhow!("tooned pipe: failed to flush output: {err}"))?;
-            atomic_rename(&tmp_path, &target)
-                .map_err(|err| anyhow::anyhow!("tooned pipe: failed to write output: {err}"))?;
+            writer.flush().context("tooned pipe: failed to flush output")?;
+            atomic_rename(&tmp_path, &target).context("tooned pipe: failed to write output")?;
             guard.disarm();
             return Ok(());
         }
@@ -174,14 +168,9 @@ pub fn run(args: &PipeArgs) -> anyhow::Result<()> {
                 input_len,
                 output_len,
             );
-            writer
-                .write_all(output.as_ref())
-                .map_err(|err| anyhow::anyhow!("tooned pipe: failed to write output: {err}"))?;
-            writer
-                .flush()
-                .map_err(|err| anyhow::anyhow!("tooned pipe: failed to flush output: {err}"))?;
-            atomic_rename(&tmp_path, &target)
-                .map_err(|err| anyhow::anyhow!("tooned pipe: failed to write output: {err}"))?;
+            writer.write_all(output.as_ref()).context("tooned pipe: failed to write output")?;
+            writer.flush().context("tooned pipe: failed to flush output")?;
+            atomic_rename(&tmp_path, &target).context("tooned pipe: failed to write output")?;
             guard.disarm();
         }
     }

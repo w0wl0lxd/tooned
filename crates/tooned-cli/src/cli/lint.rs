@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use anyhow::Context as _;
 use clap::Args;
 use serde::Serialize;
 use tooned_core::ToonedError;
@@ -57,26 +58,23 @@ pub fn run(args: &LintArgs) -> anyhow::Result<()> {
         None,
     );
 
-    let mut reader = open_input(&args.input).map_err(|err| {
-        anyhow::anyhow!("tooned lint: failed to read {}: {err}", args.input.display())
-    })?;
+    let mut reader = open_input(&args.input)
+        .with_context(|| format!("tooned lint: failed to read {}", args.input.display()))?;
 
     let mut sink = std::io::sink();
-    let bytes = match read_bounded(reader.as_mut(), opts.max_input_bytes, &mut sink) {
-        Ok(BoundedRead::Fits(bytes)) => bytes,
-        Ok(BoundedRead::Streamed { total_bytes }) => {
+    let bytes = match read_bounded(reader.as_mut(), opts.max_input_bytes, &mut sink)
+        .with_context(|| format!("tooned lint: failed to read {}", args.input.display()))?
+    {
+        BoundedRead::Fits(bytes) => bytes,
+        BoundedRead::Streamed { total_bytes } => {
             anyhow::bail!(
                 "tooned lint: input is too large ({total_bytes} bytes > {})",
                 opts.max_input_bytes
             );
         }
-        Err(err) => {
-            anyhow::bail!("tooned lint: failed to read {}: {err}", args.input.display());
-        }
     };
 
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| anyhow::anyhow!("tooned lint: input is not valid UTF-8"))?;
+    let text = std::str::from_utf8(&bytes).context("tooned lint: input is not valid UTF-8")?;
 
     let value = match tooned_toon::decode_toon_with_limit(text, opts.max_input_bytes) {
         Ok(value) => value,
@@ -87,16 +85,15 @@ pub fn run(args: &LintArgs) -> anyhow::Result<()> {
             anyhow::bail!("tooned lint: not valid TOON: {msg}");
         }
         Err(err) => {
-            anyhow::bail!("tooned lint: {err:?}");
+            return Err(err).context("tooned lint");
         }
     };
 
-    let encoded = tooned_toon::encode_toon(&value)
-        .map_err(|err| anyhow::anyhow!("tooned lint: re-encode failed: {err:?}"))?;
+    let encoded = tooned_toon::encode_toon(&value).context("tooned lint: re-encode failed")?;
 
     let round_trip =
         tooned_toon::decode_toon_with_limit(&encoded, opts.max_input_bytes.max(encoded.len()))
-            .map_err(|err| anyhow::anyhow!("tooned lint: round-trip decode failed: {err:?}"))?;
+            .context("tooned lint: round-trip decode failed")?;
 
     if round_trip != value {
         anyhow::bail!(

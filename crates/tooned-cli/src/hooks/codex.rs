@@ -73,8 +73,23 @@ pub fn run_hook() {
         let _ = tx.send(outcome.ok().flatten());
     });
 
-    if let Ok(Some(output)) = rx.recv_timeout(WATCHDOG_TIMEOUT) {
-        println!("{output}");
+    match rx.recv_timeout(WATCHDOG_TIMEOUT) {
+        Ok(Some(output)) => {
+            tracing::debug!(output_bytes = output.len(), "codex hook converted tool output");
+            println!("{output}");
+        }
+        Ok(None) => {
+            tracing::debug!("codex hook passed through tool output");
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            tracing::warn!(
+                timeout_ms = WATCHDOG_TIMEOUT.as_millis() as u64,
+                "codex hook watchdog timed out; failing open to passthrough"
+            );
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            tracing::debug!("codex hook worker disconnected before sending output");
+        }
     }
 }
 

@@ -607,8 +607,10 @@ impl ToonedMcpServer {
 }
 
 async fn serve_async() -> anyhow::Result<()> {
+    tracing::info!("starting tooned MCP stdio server");
     let server = ToonedMcpServer::new().serve(rmcp::transport::stdio()).await?;
     server.waiting().await?;
+    tracing::info!("tooned MCP stdio server stopped");
     Ok(())
 }
 

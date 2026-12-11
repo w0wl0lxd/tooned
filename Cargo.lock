@@ -3561,6 +3561,8 @@ dependencies = [
  "tooned-token",
  "tooned-toon",
  "tooned-types",
+ "tracing",
+ "tracing-subscriber",
  "tui-bar-graph",
  "tui-big-text",
  "winapi-util",
@@ -3645,6 +3647,7 @@ dependencies = [
  "tooned-detect",
  "tooned-json",
  "tooned-types",
+ "tracing",
 ]
 
 [[package]]

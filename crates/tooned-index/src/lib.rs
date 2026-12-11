@@ -152,10 +152,22 @@ pub fn watch_with_stop(
                         summary.removed,
                         summary.unchanged
                     ),
-                    Err(err) => eprintln!("tooned index watch: sync failed: {err}"),
+                    Err(err) => {
+                        tracing::warn!(
+                            project_root = %project_root.display(),
+                            error = %err,
+                            "index watch sync failed"
+                        );
+                        eprintln!("tooned index watch: sync failed: {err}");
+                    }
                 }
             }
             Ok(Err(err)) => {
+                tracing::warn!(
+                    project_root = %project_root.display(),
+                    error = %err,
+                    "index watcher error"
+                );
                 eprintln!("tooned index watch: watcher error: {err}");
             }
             Err(RecvTimeoutError::Timeout) => {}

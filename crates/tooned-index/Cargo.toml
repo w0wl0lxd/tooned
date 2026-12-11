@@ -25,6 +25,7 @@ tooned-core = { workspace = true }                                    #unified
 tooned-detect = { workspace = true }                                  #unified
 tooned-json = { workspace = true }                                    #unified
 tooned-types = { workspace = true }                                    #unified
+tracing = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 notify = { version = "9.0", default-features = false, features = [
