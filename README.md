@@ -19,7 +19,7 @@ users[4]{id,name,role,active}:
   1,"Alice",admin,true
 ```
 
-Models read the TOON header/row layout directly without a `toon -> json` decoding step inside the agent.
+The model reads the TOON header/row layout directly without a `toon -> json` decoding step inside the agent; even when JSON bytes are rewritten into TOON, the model still read and reasoned about the data as if it were the original JSON.
 
 For agents that support replacing tool output (`updatedToolOutput` in Claude Code; plugin/extension result replacement in OpenCode; `continue: false` + `reason` feedback in Codex CLI), the model sees only the TOON for that tool call. For `additionalContext`-only hook surfaces (Devin CLI, Droid), use `tooned wrap -- <cmd>` or `... | tooned pipe` when you want TOON-only output.
 
